@@ -2,7 +2,7 @@
 // @name         Pixiv 当前页面图片批量保存 (ZIP / PDF / 逐个下载)
 // @name:en      Pixiv Page Images Batch Save (ZIP / PDF / one by one)
 // @namespace    https://github.com/Orange-Icepop/pixiv-image-mirror-script
-// @version      1.5.2
+// @version      1.5.3
 // @description  抓取当前 pixiv 作品的图片（含镜像/代理域名），默认用页面上已缓存的尺寸，可选原图；内置 ZIP 写入器（无 JSZip），可打包 ZIP 或合成 PDF。
 // @author       Orange-Icepop, DeepSeek
 // @match        https://www.pixiv.net/*
@@ -47,6 +47,21 @@
     function setStatus(text) {
         if (ui.status) ui.status.textContent = text;
         console.log('[pixiv-save]', text);
+    }
+
+    // CORS 被拒时给一次可操作的提示（只在控制台打一次，避免刷屏）
+    var corsHinted = false;
+    function hintCors() {
+        if (corsHinted) return;
+        corsHinted = true;
+        console.warn(
+            '[pixiv-save] 页面请求被 CORS 拒绝，读不到响应体，也就用不上页面缓存。\n' +
+            '修法 A（不动后端）：Header Editor 新建规则 —— 匹配方式「域名」= ' +
+            (PROXY_HOSTS[0] || '你的代理域') +
+            '，执行方式「修改响应头」，头名称 access-control-allow-origin，头内容 *\n' +
+            '修法 B：反代里直接返回 Access-Control-Allow-Origin: *（以及 Cache-Control: public, max-age=31536000, immutable）\n' +
+            '生效后刷新页面，日志里的 src 会从 gm 变回 page / sandbox。'
+        );
     }
 
     function hostOf(u) {
@@ -446,7 +461,7 @@
                 return await readImage(pw.fetch.call(pw, url, opt), 'page');
             } catch (e) {
                 lastErr = e;
-                if (e && e.name === 'TypeError') state.pageCtxOk = false;
+                if (e && e.name === 'TypeError') { state.pageCtxOk = false; hintCors(); }
             }
         }
         if (state.sandboxOk !== false) {
@@ -454,7 +469,7 @@
                 return await readImage(window.fetch(url, opt), 'sandbox');
             } catch (e2) {
                 lastErr = e2;
-                if (e2 && e2.name === 'TypeError') state.sandboxOk = false;
+                if (e2 && e2.name === 'TypeError') { state.sandboxOk = false; hintCors(); }
             }
         }
         throw lastErr || new Error('页面请求失败');
