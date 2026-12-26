@@ -2,7 +2,7 @@
 // @name         Pixiv 当前页面图片批量保存 (ZIP / PDF / 逐个下载)
 // @name:en      Pixiv Page Images Batch Save (ZIP / PDF / one by one)
 // @namespace    https://github.com/Orange-Icepop/pixiv-image-mirror-script
-// @version      1.5.4
+// @version      1.5.5
 // @description  抓取当前 pixiv 作品的图片（含镜像/代理域名），默认用页面上已缓存的尺寸，可选原图；内置 ZIP 写入器（无 JSZip），可打包 ZIP 或合成 PDF。
 // @author       Orange-Icepop, DeepSeek
 // @match        https://www.pixiv.net/*
@@ -456,6 +456,22 @@
     // 而普通 <img> 是非匿名加载：所以 fetch 只有用 credentials: 'include' 才能命中
     // <img> 存下的缓存条目（实测：omit / same-origin 都会重新发请求）。
     // 代价是 CORS 头必须回显具体 Origin 并带 Access-Control-Allow-Credentials: true。
+    // 把 fetch 的 init 对象送进页面 realm。Firefox 扩展沙箱里直接把沙箱对象传给
+    // unsafeWindow.fetch，字典属性可能读不到（options 被忽略 → credentials 退回
+    // 默认 same-origin，跨域时等同匿名 → 缓存键变 anon& → 每次重下）。必须 cloneInto。
+    // 见 Violentmonkey #1325 / Tampermonkey @sandbox 文档。
+    function pageRealmInit(opt, pw) {
+        try {
+            if (typeof cloneInto === 'function') {
+                var target = (pw && pw.document) ? pw.document : pw;
+                if (target) return cloneInto(opt, target);
+            }
+        } catch (e) {
+            console.warn('[pixiv-save] cloneInto 失败，退回原对象', e);
+        }
+        return opt;
+    }
+
     async function pageFetch(url) {
         var opt = { credentials: 'include', mode: 'cors', cache: 'force-cache' };
         var pw = pageWindow();
@@ -463,7 +479,7 @@
 
         if (pw && pw.fetch && state.pageCtxOk !== false) {
             try {
-                return await readImage(pw.fetch.call(pw, url, opt), 'page');
+                return await readImage(pw.fetch.call(pw, url, pageRealmInit(opt, pw)), 'page');
             } catch (e) {
                 lastErr = e;
                 if (e && e.name === 'TypeError') { state.pageCtxOk = false; hintCors(); }
@@ -635,10 +651,13 @@
         console.log('[pixiv-save] 诊断 URL:', url);
 
         var pw = pageWindow();
+        console.log('[pixiv-save] 环境: cloneInto=' + (typeof cloneInto) +
+            ' | unsafeWindow' + (pw && pw === window ? '===' : '!==') + 'window' +
+            ' | pageCtxOk=' + state.pageCtxOk + ' | sandboxOk=' + state.sandboxOk);
         var probes = [
             ['页面上下文 unsafeWindow.fetch', function () {
                 if (!pw || !pw.fetch) throw new Error('没有 unsafeWindow');
-                return pw.fetch.call(pw, url, { credentials: 'include', mode: 'cors', cache: 'force-cache' });
+                return pw.fetch.call(pw, url, pageRealmInit({ credentials: 'include', mode: 'cors', cache: 'force-cache' }, pw));
             }],
             ['沙箱 fetch', function () {
                 return window.fetch(url, { credentials: 'include', mode: 'cors', cache: 'force-cache' });
