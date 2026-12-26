@@ -2,7 +2,7 @@
 // @name         Pixiv 当前页面图片批量保存 (ZIP / PDF / 逐个下载)
 // @name:en      Pixiv Page Images Batch Save (ZIP / PDF / one by one)
 // @namespace    https://github.com/Orange-Icepop/pixiv-image-mirror-script
-// @version      1.5.3
+// @version      1.5.4
 // @description  抓取当前 pixiv 作品的图片（含镜像/代理域名），默认用页面上已缓存的尺寸，可选原图；内置 ZIP 写入器（无 JSZip），可打包 ZIP 或合成 PDF。
 // @author       Orange-Icepop, DeepSeek
 // @match        https://www.pixiv.net/*
@@ -58,8 +58,11 @@
             '[pixiv-save] 页面请求被 CORS 拒绝，读不到响应体，也就用不上页面缓存。\n' +
             '修法 A（不动后端）：Header Editor 新建规则 —— 匹配方式「域名」= ' +
             (PROXY_HOSTS[0] || '你的代理域') +
-            '，执行方式「修改响应头」，头名称 access-control-allow-origin，头内容 *\n' +
-            '修法 B：反代里直接返回 Access-Control-Allow-Origin: *（以及 Cache-Control: public, max-age=31536000, immutable）\n' +
+            '，执行方式「修改响应头」，加两条：\n' +
+            '  access-control-allow-origin: https://www.pixiv.net\n' +
+            '  access-control-allow-credentials: true\n' +
+            '（不能写 *：脚本用 credentials: include 才能对上 <img> 在 Firefox 里的缓存键）\n' +
+            '修法 B：反代直接返回这两个头，外加 Cache-Control: public, max-age=31536000, immutable（不要加 Vary: Origin，否则 <img> 与 fetch 的 Origin 头不一致会导致缓存失配）\n' +
             '生效后刷新页面，日志里的 src 会从 gm 变回 page / sandbox。'
         );
     }
@@ -449,10 +452,12 @@
     }
 
     // 三层取流：页面上下文 fetch（unsafeWindow）→ 沙箱 fetch → GM。
-    // 页面上下文与 <img> 共用同一个网络缓存分区，这是唯一可能“白嫖”页面缓存的入口；
-    // 沙箱 fetch 有独立 principal，往往要重下，所以放第二层。
+    // Firefox 的 HTTP 缓存键对匿名加载会加前缀 "anon&"（nsHttpChannel::AssembleCacheKey），
+    // 而普通 <img> 是非匿名加载：所以 fetch 只有用 credentials: 'include' 才能命中
+    // <img> 存下的缓存条目（实测：omit / same-origin 都会重新发请求）。
+    // 代价是 CORS 头必须回显具体 Origin 并带 Access-Control-Allow-Credentials: true。
     async function pageFetch(url) {
-        var opt = { credentials: 'omit', mode: 'cors', cache: 'force-cache' };
+        var opt = { credentials: 'include', mode: 'cors', cache: 'force-cache' };
         var pw = pageWindow();
         var lastErr = null;
 
@@ -633,10 +638,10 @@
         var probes = [
             ['页面上下文 unsafeWindow.fetch', function () {
                 if (!pw || !pw.fetch) throw new Error('没有 unsafeWindow');
-                return pw.fetch.call(pw, url, { credentials: 'omit', mode: 'cors', cache: 'force-cache' });
+                return pw.fetch.call(pw, url, { credentials: 'include', mode: 'cors', cache: 'force-cache' });
             }],
             ['沙箱 fetch', function () {
-                return window.fetch(url, { credentials: 'omit', mode: 'cors', cache: 'force-cache' });
+                return window.fetch(url, { credentials: 'include', mode: 'cors', cache: 'force-cache' });
             }]
         ];
 
