@@ -8,7 +8,7 @@
 // @match        https://www.pixiv.net/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_download
-// @connect      i.pixiv.cat
+// @connect      your-proxy.example.com
 // @connect      i.pximg.net
 // @connect      *.pximg.net
 // @connect      pixiv.net
@@ -24,7 +24,7 @@
     /* ================= 可配置项 ================= */
 
     // 你的镜像/反代域名（多个用逗号分隔）。换域名时记得同步改 @connect。
-    var PROXY_HOSTS = ['i.pixiv.cat'];
+    var PROXY_HOSTS = ['your-proxy.example.com'];
 
     var MIN_SIDE = 200;        // 最长边小于该值的图（头像、图标）跳过
     var CONCURRENCY = 3;       // 并发抓取数，代理站压力大就调成 2
